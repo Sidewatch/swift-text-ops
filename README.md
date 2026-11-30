@@ -24,7 +24,7 @@ Dependency-free line transforms for a text editor — sort, dedupe, clean, join/
   - `CommentToggle` — line comments (`line(in:selection:token:)`) and block comments that unwrap only exactly one comment
   - `TextSearch` — find (plain or regex, never a zero-width match), next / previous with wrapping, Replace with templates, and where the caret lands after Replace All
   - `MultiCaret` — merging carets, where they land, and what Backspace / Delete take at each (a whole emoji, flag or CRLF, never half)
-  - `BracketMatch` (the bracket at the caret and its partner by nesting), `ReturnIndent` (what Return inserts), `FoldPlan` (comment runs and unchanged stretches as `Fold`s), `TrailingWhitespace` (trim-on-save), `LineOps.dedent`, `String.lineFeedCount`
+  - `BracketMatch` (the bracket at the caret and its partner by nesting), `ReturnIndent` (what Return inserts), `IndentGuides` (the guides each line shows, unbroken through the blank lines of a block), `FoldPlan` (comment runs and unchanged stretches as `Fold`s), `TrailingWhitespace` (trim-on-save), `LineOps.dedent`, `String.lineFeedCount`
 - **Zero dependencies** — Foundation only
 - **Cross-platform** — iOS, macOS, tvOS, watchOS, visionOS
 
@@ -114,6 +114,10 @@ let edits = TextSearch.replaceAll("(\\d+)px", with: "$1rem", in: text, caseSensi
 
 // Several carets.
 let targets = MultiCaret.backspaceTargets(carets, in: text)    // a whole emoji or CRLF each
+
+// Indent guides: a line's own levels, a blank line the ones the text around it carries through.
+let run = IndentGuides.run(around: line, in: text, index: index, width: 4)   // run.levels guides on every line of run.lines
+let stale = IndentGuides.linesToRedraw(afterEditing: 12...12, in: text, index: index, width: 4)   // the edit's lines and the blank runs beside them
 
 // The gutter's empty last line follows a final break of ANY kind, a lone CR included.
 if text.endsWithLineBreak { lineCount += 1 }
