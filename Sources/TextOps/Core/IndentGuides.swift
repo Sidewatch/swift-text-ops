@@ -92,6 +92,64 @@ public enum IndentGuides {
         return IndentGuideRun(lines: first...last, levels: carried)
     }
 
+    /// The guide of the block the caret on 1-based `line` is in, or nil where the caret is in no block
+    /// (the line VS Code and Zed draw brighter):
+    /// - on a line that opens a block (the next line with text is indented deeper), that block's guide,
+    ///   from the line below;
+    /// - on a line that closes one (the line with text above is deeper), the guide of the block above;
+    /// - otherwise the innermost guide the line itself shows.
+    /// The block runs up and down while its lines show that guide (a blank line showing the guides the
+    /// text around it carries), at most `limit` lines each way from where it starts.
+    public static func active(
+        at line: Int, in text: NSString, index: LineStartIndex, width: Int, limit: Int = 2_000
+    ) -> ActiveIndentGuide? {
+        guard line >= 1, line <= index.count else { return nil }
+        let own = run(around: line, in: text, index: index, width: width)
+        let mine = own.levels
+        if own.lines.upperBound < index.count {
+            let next = run(around: own.lines.upperBound + 1, in: text, index: index, width: width)
+            if next.levels > mine, columns(ofLine: line, in: text, index: index, width: width) != nil {
+                return block(level: mine, from: own.lines.upperBound + 1, upward: false, in: text, index: index, width: width, limit: limit)
+            }
+        }
+        if own.lines.lowerBound > 1, columns(ofLine: line, in: text, index: index, width: width) != nil {
+            let previous = run(around: own.lines.lowerBound - 1, in: text, index: index, width: width)
+            if previous.levels > mine {
+                return block(level: mine, from: own.lines.lowerBound - 1, upward: true, in: text, index: index, width: width, limit: limit)
+            }
+        }
+        guard mine > 0 else { return nil }
+        let level = mine - 1
+        let top = reach(level: level, from: line, step: -1, in: text, index: index, width: width, limit: limit)
+        let bottom = reach(level: level, from: line, step: 1, in: text, index: index, width: width, limit: limit)
+        return ActiveIndentGuide(level: level, lines: top...bottom)
+    }
+
+    /// The block of guide `level` that `start` is in, found from its first line (`upward` false) or
+    /// its last (`upward` true).
+    private static func block(
+        level: Int, from start: Int, upward: Bool, in text: NSString, index: LineStartIndex, width: Int, limit: Int
+    ) -> ActiveIndentGuide {
+        let end = reach(level: level, from: start, step: upward ? -1 : 1, in: text, index: index, width: width, limit: limit)
+        return ActiveIndentGuide(level: level, lines: upward ? end...start : start...end)
+    }
+
+    /// The furthest line from `start`, stepping by `step`, before a line that does not show guide
+    /// `level`, read a run at a time and no further than `limit` lines.
+    private static func reach(
+        level: Int, from start: Int, step: Int, in text: NSString, index: LineStartIndex, width: Int, limit: Int
+    ) -> Int {
+        var furthest = start
+        var next = start + step
+        while next >= 1, next <= index.count, abs(next - start) <= limit {
+            let r = run(around: next, in: text, index: index, width: width)
+            guard r.levels > level else { break }
+            furthest = step > 0 ? min(r.lines.upperBound, start + limit) : max(r.lines.lowerBound, start - limit)
+            next = furthest + step
+        }
+        return furthest
+    }
+
     /// The lines to draw again after an edit of `lines` (1-based, in the text as it now stands): the
     /// lines themselves and the blank runs that touch them, whose guides come from the text beside
     /// them. A text view redraws the lines an edit changed and no others.
