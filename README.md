@@ -25,6 +25,7 @@ Dependency-free line transforms for a text editor — sort, dedupe, clean, join/
   - `TextSearch` — find (plain or regex, never a zero-width match), next / previous with wrapping, Replace with templates, and where the caret lands after Replace All
   - `MultiCaret` — merging carets, where they land, and what Backspace / Delete take at each (a whole emoji, flag or CRLF, never half)
   - `BracketMatch` (the bracket at the caret and its partner by nesting), `ReturnIndent` (what Return inserts), `IndentGuides` (the guides each line shows, unbroken through the blank lines of a block, and the one guide of the block the caret is in), `FoldPlan` (comment runs and unchanged stretches as `Fold`s), `TrailingWhitespace` (trim-on-save), `LineOps.dedent`, `String.lineFeedCount`
+- **CSS colours** — `CSSColorParser` reads one literal by CSS Color 4's grammar (hex of 3, 4, 6 or 8 digits; `rgb()`/`rgba()` and `hsl()`/`hsla()` in the legacy comma form and the modern space-and-slash form, with `none`, percentages, angle units and clamping; `hwb()`; the 148 named colours and `transparent`); `CSSColorFormatter` writes a colour back in the literal's own notation (hex length and case, commas or spaces, `rgb` becoming `rgba` when it gains an alpha, the hue unit, a name only while it still names the colour); `CSSColorScanner` finds literals in a text with the context rules an editor needs (a bare `#hex` only where the host says so, names only in a declaration's value); `HSVColor` for a picker's square and strips
 - **Zero dependencies** — Foundation only
 - **Cross-platform** — iOS, macOS, tvOS, watchOS, visionOS
 
@@ -76,6 +77,20 @@ TextLines.transform("b\r\na\r\n") { LineOps.sort($0) }
 TextLines.transform(source) { lines in
     LineOps.sort(LineOps.unique(LineOps.trimTrailingWhitespace(lines)))
 }
+```
+
+### CSS colours
+
+```swift
+let (color, notation) = CSSColorParser.parse("rgba(198, 34, 34, .5)")!
+var edited = color
+edited.alpha = 1
+CSSColorFormatter.format(edited, as: notation)          // "rgba(198, 34, 34, 1)"
+CSSColorFormatter.format(edited, as: notation.next)     // "hsl(0, 70.7%, 45.5%)"
+
+let css = "a { color: tomato; border: 1px solid #00f }" as NSString
+CSSColorScanner.literals(in: css, range: NSRange(location: 0, length: css.length), bareHex: true, namedColors: true)
+// two literals: "tomato" and "#00f", with their ranges, colours and notations
 ```
 
 ### Markdown
