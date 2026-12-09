@@ -23,10 +23,10 @@ final class MarkdownListIndentTests: XCTestCase {
         XCTAssertEqual(e?.selection, caret(10), "the caret moves with the marker")
         let ordered = "1. one\n2. "
         XCTAssertEqual(
-            MarkdownFormatting.listIndent(in: ordered, selection: caret(10)).map { apply($0, to: ordered) }, "1. one\n   2. ",
-            "under `1. ` the step is three")
+            MarkdownFormatting.listIndent(in: ordered, selection: caret(10)).map { apply($0, to: ordered) }, "1. one\n   1. ",
+            "under `1. ` the step is three, and a nested list starts at 1")
         let wide = "10. ten\n11. "
-        XCTAssertEqual(MarkdownFormatting.listIndent(in: wide, selection: caret(12)).map { apply($0, to: wide) }, "10. ten\n    11. ")
+        XCTAssertEqual(MarkdownFormatting.listIndent(in: wide, selection: caret(12)).map { apply($0, to: wide) }, "10. ten\n    1. ")
     }
 
     func testTabNestsUnderTheNearestShallowerItemNotTheFirst() {
@@ -81,5 +81,92 @@ final class MarkdownListIndentTests: XCTestCase {
         XCTAssertNil(MarkdownFormatting.listOutdent(in: "- a", selection: caret(3)), "a top-level item")
         XCTAssertEqual(
             MarkdownFormatting.listOutdent(in: "- a\n\t\t- b", selection: caret(9)).map { apply($0, to: "- a\n\t\t- b") }, "- a\n\t- b")
+    }
+}
+
+final class MarkdownListEditingTests: XCTestCase {
+
+    private func apply(_ e: MarkdownFormatting.Edit?, to text: String) -> String? {
+        e.map { (text as NSString).replacingCharacters(in: $0.range, with: $0.replacement) }
+    }
+
+    private func caret(_ i: Int) -> NSRange { NSRange(location: i, length: 0) }
+
+    func testNestingAndUnnestingRenumberBothLists() {
+        let text = "1. a\n2. b\n3. c"
+        let nest = MarkdownFormatting.listIndent(in: text, selection: caret(8))
+        XCTAssertEqual(apply(nest, to: text), "1. a\n   1. b\n2. c", "b starts the nested list, c moves up to 2")
+        XCTAssertEqual(nest?.selection, caret(11), "the caret stays after b's marker")
+        let nested = "1. a\n   1. b\n2. c"
+        XCTAssertEqual(apply(MarkdownFormatting.listOutdent(in: nested, selection: caret(11)), to: nested), "1. a\n2. b\n3. c")
+    }
+
+    func testReturnInTheMiddleRenumbersTheRest() {
+        let text = "1. a\n2. b"
+        let e = MarkdownFormatting.listContinuation(in: text, caret: 4)
+        XCTAssertEqual(apply(e, to: text), "1. a\n2. \n3. b")
+        XCTAssertEqual(e?.selection, caret(8))
+        let ones = "1. a\n1. b"
+        XCTAssertEqual(
+            apply(MarkdownFormatting.listContinuation(in: ones, caret: 9), to: ones), "1. a\n1. b\n1. ",
+            "an all-1 list stays all 1")
+    }
+
+    func testReturnOnAnEmptyNestedItemMovesItOutFirst() {
+        let text = "- a\n  - "
+        let e = MarkdownFormatting.listContinuation(in: text, caret: 8)
+        XCTAssertEqual(apply(e, to: text), "- a\n- ")
+        XCTAssertEqual(e?.selection, caret(6))
+        XCTAssertEqual(
+            apply(MarkdownFormatting.listContinuation(in: "- a\n- ", caret: 6), to: "- a\n- "), "- a\n", "top level: the list ends")
+    }
+
+    func testBackspaceAfterTheMarker() {
+        XCTAssertEqual(
+            apply(MarkdownFormatting.listBackspace(in: "- [ ] x", selection: caret(6)), to: "- [ ] x"), "- x", "a task loses its box")
+        XCTAssertEqual(apply(MarkdownFormatting.listBackspace(in: "- a\n  - b", selection: caret(8)), to: "- a\n  - b"), "- a\n- b")
+        let top = MarkdownFormatting.listBackspace(in: "1. a\n2. b\n3. c", selection: caret(8))
+        XCTAssertEqual(
+            apply(top, to: "1. a\n2. b\n3. c"), "1. a\nb\n3. c", "the marker goes; Markdown reads the text as part of the item above")
+        XCTAssertEqual(top?.selection, caret(5))
+        XCTAssertNil(MarkdownFormatting.listBackspace(in: "- ab", selection: caret(3)), "inside the text: an ordinary Backspace")
+        XCTAssertNil(MarkdownFormatting.listBackspace(in: "- ab", selection: NSRange(location: 2, length: 1)))
+    }
+
+    func testShiftReturnBreaksInsideTheItem() {
+        let e = MarkdownFormatting.listLineBreak(in: "  1. ab", selection: caret(6))
+        XCTAssertEqual(apply(e, to: "  1. ab"), "  1. a\n     b", "lined up under the text")
+        XCTAssertEqual(e?.selection, caret(12))
+        XCTAssertEqual(apply(MarkdownFormatting.listLineBreak(in: "- [ ] x", selection: caret(7)), to: "- [ ] x"), "- [ ] x\n  ")
+        XCTAssertNil(MarkdownFormatting.listLineBreak(in: "plain", selection: caret(2)))
+    }
+
+    func testRenumberingReadsTheWholeListAndOnlyIt() {
+        let text = "Intro\n\n1. a\n\n3. b\n   more\n7. c\n\nAfter\n1. x\n5. y"
+        let e = MarkdownFormatting.renumberList(in: text, around: 13)
+        XCTAssertEqual(
+            apply(e, to: text), "Intro\n\n1. a\n\n2. b\n   more\n3. c\n\nAfter\n1. x\n5. y",
+            "blank and indented lines stay inside; a plain line ends the list")
+        XCTAssertNil(MarkdownFormatting.renumberList(in: "1. a\n2. b", around: 0))
+        let loose = "1. a\n\n5. b"
+        XCTAssertEqual(
+            apply(MarkdownFormatting.renumberList(in: loose, around: 0), to: loose), "1. a\n\n2. b", "a blank line below stays inside too")
+        XCTAssertEqual(
+            apply(MarkdownFormatting.renumberList(in: "4. a\n9. b", around: 0), to: "4. a\n9. b"), "4. a\n5. b", "counts from the first")
+        let mixed = "1. a\n- b\n5. c"
+        XCTAssertEqual(apply(MarkdownFormatting.renumberList(in: mixed, around: 0), to: mixed), nil, "a bullet starts a new group")
+        let deep = "1. a\n   4. b\n   9. c\n2. d"
+        XCTAssertEqual(apply(MarkdownFormatting.renumberList(in: deep, around: 0), to: deep), "1. a\n   1. b\n   2. c\n2. d")
+        let wide = "9. a\n9. b\n3. c"
+        let w = MarkdownFormatting.renumberList(in: wide, around: 14)
+        XCTAssertEqual(apply(w, to: wide), "9. a\n9. b\n9. c")
+        let swapped = "2. a\n1. b"
+        XCTAssertEqual(
+            apply(MarkdownFormatting.renumberList(in: swapped, around: 5), to: swapped), "1. a\n2. b",
+            "a moved first item: the list still starts at its lowest number")
+        let shrink = "10. a\n11. b\n5. c"
+        let g = MarkdownFormatting.renumberList(in: shrink, around: 16)
+        XCTAssertEqual(apply(g, to: shrink), "5. a\n6. b\n7. c")
+        XCTAssertEqual(g?.selection, caret(14), "a caret after numbers that shrank moves back with them")
     }
 }

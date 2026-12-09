@@ -29,9 +29,10 @@ extension MarkdownFormatting {
         let step = nestingWidth(above: item.line, depth: depthOf(item.parts.indent), in: ns) ?? fallback
         let pad = item.parts.indent.contains("\t") ? "\t" : String(repeating: " ", count: step)
         let padLength = (pad as NSString).length
-        return Edit(
+        let edit = Edit(
             range: NSRange(location: item.line.location, length: 0), replacement: pad,
             selection: NSRange(location: selection.location + padLength, length: selection.length))
+        return renumbered(edit, in: text)
     }
 
     /// Shift-Tab on a list item, the caret anywhere on its line: the item moves out one level, by
@@ -53,9 +54,42 @@ extension MarkdownFormatting {
         guard remove > 0 else { return nil }
         let start = item.line.location
         let caret = max(start, selection.location - remove)
-        return Edit(
+        let edit = Edit(
             range: NSRange(location: start, length: remove), replacement: "",
             selection: NSRange(location: caret, length: selection.length))
+        return renumbered(edit, in: text)
+    }
+
+    /// Backspace with the caret right after a list item's marker: a task loses its box (`- [ ] `
+    /// becomes `- `), a nested item moves out a level, a top-level item loses its marker and
+    /// becomes plain text. Nil anywhere else, so the ordinary Backspace runs.
+    public static func listBackspace(in text: String, selection: NSRange, fallback: Int = 4) -> Edit? {
+        let ns = text as NSString
+        guard selection.length == 0, let item = listItem(in: ns, selection: selection) else { return nil }
+        let markerEnd = item.line.location + ((item.parts.indent + item.parts.marker) as NSString).length
+        guard selection.location == markerEnd else { return nil }
+        if item.parts.kind == .task {
+            let box = NSRange(location: markerEnd - 4, length: 4)
+            return Edit(range: box, replacement: "", selection: NSRange(location: box.location, length: 0))
+        }
+        if !item.parts.indent.isEmpty { return listOutdent(in: text, selection: selection, fallback: fallback) }
+        let marker = NSRange(location: item.line.location, length: (item.parts.marker as NSString).length)
+        let edit = Edit(range: marker, replacement: "", selection: NSRange(location: marker.location, length: 0))
+        return renumbered(edit, in: text)
+    }
+
+    /// Shift-Return in a list item: a line break inside the item, no new marker, the next line
+    /// lined up under the item's text (so Markdown reads it as the same item). Nil off a list line.
+    public static func listLineBreak(in text: String, selection: NSRange) -> Edit? {
+        let ns = text as NSString
+        guard let item = listItem(in: ns, selection: selection) else { return nil }
+        let markerEnd = item.line.location + ((item.parts.indent + item.parts.marker) as NSString).length
+        guard selection.location >= markerEnd else { return nil }
+        let marker = item.parts.kind == .task ? String(item.parts.marker.prefix(2)) : item.parts.marker
+        let insert = "\n" + item.parts.indent + String(repeating: " ", count: (marker as NSString).length)
+        return Edit(
+            range: selection, replacement: insert,
+            selection: NSRange(location: selection.location + (insert as NSString).length, length: 0))
     }
 
     // MARK: - Pieces

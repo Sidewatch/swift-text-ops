@@ -224,7 +224,8 @@ public enum MarkdownFormatting {
     /// What Return does with the caret on a list, task or quote line: nil for any other line
     /// (the editor's own Return applies); otherwise a newline plus the next marker — a number
     /// one higher, a task unticked — or, on an EMPTY item with the caret at its end, the
-    /// marker removed and no newline, which is how a list ends.
+    /// marker removed and no newline, which is how a list ends; an empty NESTED item moves out a
+    /// level instead. A new numbered item renumbers the items after it.
     public static func listContinuation(in text: String, caret: Int) -> Edit? {
         let ns = text as NSString
         guard caret >= 0, caret <= ns.length else { return nil }
@@ -238,6 +239,10 @@ public enum MarkdownFormatting {
         let markerEnd = lineRange.location + headLength
         guard caret >= markerEnd else { return nil }  // the caret inside the marker: an ordinary Return
         if isBlank(parts.rest), caret == lineRange.location + lineNS.length {
+            // A nested empty item moves out a level first; a top-level one ends the list.
+            if parts.kind != .quote, !parts.indent.isEmpty {
+                return listOutdent(in: text, selection: NSRange(location: caret, length: 0))
+            }
             return Edit(
                 range: NSRange(location: lineRange.location, length: headLength), replacement: "",
                 selection: NSRange(location: lineRange.location, length: 0))
@@ -249,9 +254,10 @@ public enum MarkdownFormatting {
         default: next = parts.marker
         }
         let insert = "\n" + parts.indent + next
-        return Edit(
+        let edit = Edit(
             range: NSRange(location: caret, length: 0), replacement: insert,
             selection: NSRange(location: caret + (insert as NSString).length, length: 0))
+        return parts.kind == .number ? renumbered(edit, in: text) : edit
     }
 
     // MARK: - Pieces
