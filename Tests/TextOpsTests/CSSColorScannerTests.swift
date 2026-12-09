@@ -44,6 +44,17 @@ final class CSSColorScannerTests: XCTestCase {
         XCTAssertEqual(found("color: red", stylesheet: false), [], "names only in stylesheets")
     }
 
+    func testNamesInCommentsAreProse() {
+        let css = """
+            /* ---- Logos (gallery): a centred row of marks, grey until the pointer
+             * rests on one: white then. ---- */
+            .logos { color: grey; } /* note: red */ a { color: blue }
+            // scss: black
+            .x { background: url(http://example.com/a.png) white; }
+            """
+        XCTAssertEqual(found(css, stylesheet: true), ["grey", "blue", "white"])
+    }
+
     func testHexContext() {
         XCTAssertEqual(found("fixes #123 and #abc", stylesheet: false), [], "outside stylesheets a bare #hex is an issue or id")
         XCTAssertEqual(found("let c = \"#ff0000\"; let d = '#abc'", stylesheet: false), ["#ff0000", "#abc"])

@@ -24,7 +24,7 @@ import Foundation
 ///   `"#ff0000"` in Swift or JSON does, `fixes #123` does not.
 /// - **Named colours** only with `namedColors` (stylesheets), and only in a declaration's value:
 ///   the nearest `:`, `{`, `;` or `}` before the word on its line is a `:`, outside a quoted
-///   string, and the word is not part of a longer name (`.red`, `--red`, `$red`, `red-text`,
+///   string and outside a comment (`isInComment`), and the word is not part of a longer name (`.red`, `--red`, `$red`, `red-text`,
 ///   `red(`, a map key `red:`). `color: red` and `$brand: tomato` count; `.red {}`, `a:hover`,
 ///   `@include tint(red)` do not.
 public enum CSSColorScanner {
@@ -87,6 +87,7 @@ public enum CSSColorScanner {
         let after = NSMaxRange(r) < text.length ? text.character(at: NSMaxRange(r)) : 0
         guard !isNameCharacter(before), ![dot, hash, dollar, at, amp, percent].contains(before) else { return false }
         guard !isNameCharacter(after), after != openParen, after != colon else { return false }
+        guard !isInComment(at: r.location, in: text) else { return false }
         var quotes = 0
         var i = r.location - 1
         while i >= 0 {
@@ -97,6 +98,33 @@ public enum CSSColorScanner {
             i -= 1
         }
         return false
+    }
+
+    /// Whether `index` is inside a comment, read from its own line: after an unclosed `/*`, after a
+    /// `//` (SCSS and Less; not the `//` of `http://`), or on a line that starts with `*`, the way a
+    /// block comment's middle lines are written. A name in prose (`/* Note: grey until … */`) is
+    /// not a colour.
+    static func isInComment(at index: Int, in text: NSString) -> Bool {
+        var start = index
+        while start > 0, text.character(at: start - 1) != newline, text.character(at: start - 1) != carriageReturn { start -= 1 }
+        var i = start
+        while i < index, text.character(at: i) == 0x20 || text.character(at: i) == 0x09 { i += 1 }
+        var inComment = i < index && text.character(at: i) == star
+        while i + 1 < index {
+            let c = text.character(at: i), next = text.character(at: i + 1)
+            if inComment, c == star, next == slash {
+                inComment = false
+                i += 2
+            } else if !inComment, c == slash, next == star {
+                inComment = true
+                i += 2
+            } else if !inComment, c == slash, next == slash, i == 0 || text.character(at: i - 1) != colon {
+                return true
+            } else {
+                i += 1
+            }
+        }
+        return inComment
     }
 
     private static func isWordCharacter(_ c: unichar) -> Bool {
@@ -111,4 +139,5 @@ public enum CSSColorScanner {
     private static let at: unichar = 0x40, percent: unichar = 0x25, hyphen: unichar = 0x2D, colon: unichar = 0x3A
     private static let openParen: unichar = 0x28, openBrace: unichar = 0x7B, closeBrace: unichar = 0x7D
     private static let semicolon: unichar = 0x3B, newline: unichar = 0x0A, carriageReturn: unichar = 0x0D
+    private static let star: unichar = 0x2A, slash: unichar = 0x2F
 }
