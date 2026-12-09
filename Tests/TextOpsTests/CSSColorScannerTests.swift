@@ -63,6 +63,15 @@ final class CSSColorScannerTests: XCTestCase {
         XCTAssertEqual(found("#ffg", stylesheet: true), [])
     }
 
+    func testHexShapedIdsAreNotColours() {
+        let css =
+            "#edd-tax-classes-wrapper {\n    margin: 0;\n}\n#add {\n    color: #add;\n}\n#fed:hover,\n#bad .x { border: 1px solid #c3c4c7 }"
+        XCTAssertEqual(found(css, stylesheet: true), ["#add", "#c3c4c7"], "only the values; every id is skipped")
+        XCTAssertEqual(found("<p id=\"x\" class=\"#edd-tax\">", stylesheet: false), [], "a hyphen continues a name in markup too")
+        let gradient = "a {\n  background: linear-gradient(\n    #fff,\n    #000\n  );\n}"
+        XCTAssertEqual(found(gradient, stylesheet: true), ["#fff", "#000"], "a value over several lines still counts")
+    }
+
     func testFunctionsAnywhere() {
         XCTAssertEqual(found("const c = { fill: rgb(12, 34, 56) }", stylesheet: false), ["rgb(12, 34, 56)"])
         XCTAssertEqual(

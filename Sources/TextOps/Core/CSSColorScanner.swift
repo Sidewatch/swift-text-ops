@@ -19,7 +19,8 @@ import Foundation
 ///   CSS Color 4 grammar (``CSSColorParser``): `rgb(r, g, b)` in a JavaScript object is a colour,
 ///   `rgb(x, y, z)` with variables is not.
 /// - **`#hex`** of 3, 4, 6 or 8 digits, never after a letter, digit, `_` or `&` (`&#123;` is an
-///   HTML entity) nor before one. With `bareHex` off (everywhere but stylesheets and markup, where
+///   HTML entity) nor before one or a `-` (`#edd-table` is an id). In a stylesheet (`namedColors`)
+///   never in a selector: `#add {` and `#fed:hover` are ids (a `{` comes before any `;` or `}`). With `bareHex` off (everywhere but stylesheets and markup, where
 ///   `#` opens comments, ids and issue numbers) only a literal right after a quote counts:
 ///   `"#ff0000"` in Swift or JSON does, `fixes #123` does not.
 /// - **Named colours** only with `namedColors` (stylesheets), and only in a declaration's value:
@@ -58,13 +59,13 @@ public enum CSSColorScanner {
     /// Hex runs, colour functions without nested parentheses, and words (names are checked
     /// against the table, so a word costs one lookup).
     private static let candidates = try! NSRegularExpression(
-        pattern: #"#[0-9A-Fa-f]{3,8}(?![0-9A-Za-z_])|(?i:rgba?|hsla?|hwb)\([^()\n]{0,120}\)|[A-Za-z]{3,20}"#)
+        pattern: #"#[0-9A-Fa-f]{3,8}(?![0-9A-Za-z_\-])|(?i:rgba?|hsla?|hwb)\([^()\n]{0,120}\)|[A-Za-z]{3,20}"#)
 
     private static func accept(_ r: NSRange, in text: NSString, bareHex: Bool, namedColors: Bool) -> CSSColorLiteral? {
         let token = text.substring(with: r)
         let before = r.location > 0 ? text.character(at: r.location - 1) : 0
         if token.hasPrefix("#") {
-            guard isHexStart(before, bareHex: bareHex) else { return nil }
+            guard isHexStart(before, bareHex: bareHex), !(namedColors && isInSelector(r, in: text)) else { return nil }
         } else if token.hasSuffix(")") {
             guard !isNameCharacter(before) else { return nil }
         } else {
@@ -79,6 +80,22 @@ public enum CSSColorScanner {
     private static func isHexStart(_ before: unichar, bareHex: Bool) -> Bool {
         if bareHex { return !isWordCharacter(before) && before != amp }
         return before == quote || before == apostrophe || before == backtick
+    }
+
+    /// Whether a stylesheet's `#…` is part of a selector (`#add {`, `#fed:hover,`) rather than a
+    /// value: reading on, a `{` comes before any `;` or `}`. Read forward, not back, so a value
+    /// spread over lines (a gradient, a shadow list) still counts; at most 2,000 characters.
+    private static func isInSelector(_ r: NSRange, in text: NSString) -> Bool {
+        var i = NSMaxRange(r)
+        let end = min(text.length, i + 2000)
+        while i < end {
+            switch text.character(at: i) {
+            case openBrace: return true
+            case semicolon, closeBrace: return false
+            default: i += 1
+            }
+        }
+        return false
     }
 
     /// A named colour in a declaration's value: see the type's documentation.
