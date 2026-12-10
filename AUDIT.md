@@ -100,3 +100,8 @@ Added, pinned by tests that fail without it:
   (`renumbered(_:in:around:)`, since the emptied line is no list line); an item with text still moves out a level.
   Eight mutants, all caught: each switch ignored, a punctuation selection wrapped, marks ignored, quotes not
   wrapping, the empty-item branch off, no renumbering after it, the spaces after the marker left behind.
+- 10 Dec 2026 (later) — `WrapIndent.column(ofLineAt:in:tabWidth:markdownLists:)`, for an editor that hangs a
+  wrapped line's rows under the line's own text. `testItAgreesWithTheListKeysAboutWhatAnItemIs` holds it to
+  `MarkdownFormatting.listParts`, so the two cannot disagree about what a list item is. Eight mutants, all caught: a
+  tab as one more column, markers counted outside Markdown, never counted, a dash without its space, a number without
+  its dot, a number's width short by one, no read limit, and a tab width of zero (a trap).
