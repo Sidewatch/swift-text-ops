@@ -61,8 +61,9 @@ extension MarkdownFormatting {
     }
 
     /// Backspace with the caret right after a list item's marker: a task loses its box (`- [ ] `
-    /// becomes `- `), a nested item moves out a level, a top-level item loses its marker and
-    /// becomes plain text. Nil anywhere else, so the ordinary Backspace runs.
+    /// becomes `- `); an EMPTY item loses its marker and its whole indent, so one press leaves a
+    /// list however deep it is; an item with text moves out a level when nested and loses its
+    /// marker at the top level, becoming plain text. Nil anywhere else, so the ordinary Backspace runs.
     public static func listBackspace(in text: String, selection: NSRange, fallback: Int = 4) -> Edit? {
         let ns = text as NSString
         guard selection.length == 0, let item = listItem(in: ns, selection: selection) else { return nil }
@@ -72,10 +73,15 @@ extension MarkdownFormatting {
             let box = NSRange(location: markerEnd - 4, length: 4)
             return Edit(range: box, replacement: "", selection: NSRange(location: box.location, length: 0))
         }
+        let start = NSRange(location: item.line.location, length: 0)
+        if isBlank(item.parts.rest) {
+            // The emptied line is no list line, so the items after it are found from the next line.
+            let next = NSMaxRange(ns.lineRange(for: start)) - item.line.length
+            return renumbered(Edit(range: item.line, replacement: "", selection: start), in: text, around: next)
+        }
         if !item.parts.indent.isEmpty { return listOutdent(in: text, selection: selection, fallback: fallback) }
         let marker = NSRange(location: item.line.location, length: (item.parts.marker as NSString).length)
-        let edit = Edit(range: marker, replacement: "", selection: NSRange(location: marker.location, length: 0))
-        return renumbered(edit, in: text)
+        return renumbered(Edit(range: marker, replacement: "", selection: start), in: text)
     }
 
     /// Shift-Return in a list item: a line break inside the item, no new marker, the next line

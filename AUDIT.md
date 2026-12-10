@@ -92,3 +92,11 @@ Added, pinned by tests that fail without it:
   `rescanned()` reference, every block size from 1 to 33 and a lone break of each kind at every position pin it. 14
   mutants, all caught.
 - 13 Nov 2026 — review. Fixed: `TextSearch.next` in regex mode searched from the caret with anchoring, opaque bounds, so `\bcat` matched the second half of `catcat` and `^` matched at the caret; the search runs with transparent, non-anchoring bounds. `testFindNextFromTheCaretSeesTheTextBeforeIt` fails on the code before.
+- 10 Dec 2026 — from a tester's notes on Markdown editing. `AutoClose.decide` takes `pairs` and `wraps` as separate
+  switches (an editor wraps a selection while it leaves typing alone), a quote wraps a selection even where quotes
+  never pair, `marks` adds a language's own wrappers (`markdownMarks`: `*`, `_`, `~`), and a selection with no letter
+  or digit is replaced, not wrapped (a stray quote swapped for the right one). `listBackspace` on an EMPTY item
+  removes its marker and whole indent in one press, at any depth, and the numbered items after it close up
+  (`renumbered(_:in:around:)`, since the emptied line is no list line); an item with text still moves out a level.
+  Eight mutants, all caught: each switch ignored, a punctuation selection wrapped, marks ignored, quotes not
+  wrapping, the empty-item branch off, no renumbering after it, the spaces after the marker left behind.

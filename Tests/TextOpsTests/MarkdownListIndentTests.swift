@@ -133,6 +133,35 @@ final class MarkdownListEditingTests: XCTestCase {
         XCTAssertNil(MarkdownFormatting.listBackspace(in: "- ab", selection: NSRange(location: 2, length: 1)))
     }
 
+    func testBackspaceOnAnEmptyItemLeavesTheListFromAnyDepth() {
+        let deep = "- a\n  - b\n    - c\n      - "
+        let e = MarkdownFormatting.listBackspace(in: deep, selection: caret((deep as NSString).length))
+        XCTAssertEqual(apply(e, to: deep), "- a\n  - b\n    - c\n", "marker and indent go in one press")
+        XCTAssertEqual(e?.selection, caret((deep as NSString).length - 8), "the caret at the start of the now plain line")
+
+        let padded = "- a\n  -   \nz"
+        XCTAssertEqual(
+            apply(MarkdownFormatting.listBackspace(in: padded, selection: caret(8)), to: padded), "- a\n\nz",
+            "spaces after the marker are not text, and go with it; the line break stays")
+
+        let withText = "- a\n  - b\n    - c"
+        XCTAssertEqual(
+            apply(MarkdownFormatting.listBackspace(in: withText, selection: caret(16)), to: withText), "- a\n  - b\n  - c",
+            "an item with text still moves out one level at a time")
+
+        let task = "- a\n  - [ ] "
+        let unboxed = apply(MarkdownFormatting.listBackspace(in: task, selection: caret(12)), to: task) ?? ""
+        XCTAssertEqual(unboxed, "- a\n  - ", "an empty task loses its box first")
+        XCTAssertEqual(apply(MarkdownFormatting.listBackspace(in: unboxed, selection: caret(8)), to: unboxed), "- a\n", "then the rest")
+    }
+
+    func testBackspaceOnAnEmptyNumberedItemRenumbersTheOnesAfter() {
+        let text = "1. a\n   1. b\n   2. \n   3. c"
+        let e = MarkdownFormatting.listBackspace(in: text, selection: caret(19))
+        XCTAssertEqual(apply(e, to: text), "1. a\n   1. b\n\n   2. c")
+        XCTAssertEqual(e?.selection, caret(13))
+    }
+
     func testShiftReturnBreaksInsideTheItem() {
         let e = MarkdownFormatting.listLineBreak(in: "  1. ab", selection: caret(6))
         XCTAssertEqual(apply(e, to: "  1. ab"), "  1. a\n     b", "lined up under the text")

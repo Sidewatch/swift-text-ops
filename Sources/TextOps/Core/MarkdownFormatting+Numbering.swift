@@ -19,6 +19,12 @@ extension MarkdownFormatting {
     /// new group. The list is the run of item lines, their indented continuation lines and the
     /// blank lines inside it; a plain unindented line ends it.
     public static func renumberList(in text: String, around location: Int) -> Edit? {
+        renumberList(in: text, around: location, keeping: location)
+    }
+
+    /// `renumberList(in:around:)` with the selection following `caret` instead of `location`: an
+    /// edit that empties its own line renumbers the list around the line after it.
+    static func renumberList(in text: String, around location: Int, keeping caret: Int) -> Edit? {
         let ns = text as NSString
         guard location >= 0, location <= ns.length, let block = listBlock(in: ns, around: location) else { return nil }
         let edited = ns.lineRange(for: NSRange(location: location, length: 0)).location
@@ -33,13 +39,16 @@ extension MarkdownFormatting {
         }
         return Edit(
             range: NSRange(location: first, length: last - first), replacement: out,
-            selection: NSRange(location: shifted(location, by: changes), length: 0))
+            selection: NSRange(location: shifted(caret, by: changes), length: 0))
     }
 
-    /// `edit`, followed by the renumbering it calls for, as ONE edit (one undo step).
-    static func renumbered(_ edit: Edit, in text: String) -> Edit {
+    /// `edit`, followed by the renumbering it calls for, as ONE edit (one undo step). The list
+    /// renumbered is the one around the edit's caret, or around `location` (in the text after
+    /// the edit) when the caret's own line is no longer part of a list.
+    static func renumbered(_ edit: Edit, in text: String, around location: Int? = nil) -> Edit {
         let after = (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
-        guard let fix = renumberList(in: after, around: edit.selection.location) else { return edit }
+        let caret = edit.selection.location
+        guard let fix = renumberList(in: after, around: location ?? caret, keeping: caret) else { return edit }
         let fixed = (after as NSString).replacingCharacters(in: fix.range, with: fix.replacement) as NSString
         // The two edits as one replacement over the span either touched, in the original's terms.
         let delta = (edit.replacement as NSString).length - edit.range.length

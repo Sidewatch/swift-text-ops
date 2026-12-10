@@ -13,8 +13,13 @@ import XCTest
 
 /// Every rule of the auto-closer, pinned. The editor that hosts it only applies the action.
 final class AutoCloseTests: XCTestCase {
-    private func decide(_ typed: String, _ text: String, caret: Int, length: Int = 0, quotes: Bool = true) -> AutoClose.Action {
-        AutoClose.decide(typed: typed, in: text as NSString, at: NSRange(location: caret, length: length), allowQuotes: quotes)
+    private func decide(
+        _ typed: String, _ text: String, caret: Int, length: Int = 0, quotes: Bool = true,
+        pairs: Bool = true, wraps: Bool = true, marks: Set<Character> = []
+    ) -> AutoClose.Action {
+        AutoClose.decide(
+            typed: typed, in: text as NSString, at: NSRange(location: caret, length: length), allowQuotes: quotes,
+            pairs: pairs, wraps: wraps, marks: marks)
     }
 
     func testOpenerPairsOnlyBeforeNothingWhitespaceOrACloser() {
@@ -41,6 +46,39 @@ final class AutoCloseTests: XCTestCase {
     func testOpenerOverASelectionWraps() {
         XCTAssertEqual(decide("(", "abc", caret: 0, length: 3), .wrap(open: "(", close: ")"))
         XCTAssertEqual(decide("`", "abc", caret: 1, length: 1), .wrap(open: "`", close: "`"))
+    }
+
+    func testWrappingAndPairingAreSeparateSwitches() {
+        XCTAssertEqual(
+            decide("[", "abc", caret: 0, length: 3, pairs: false), .wrap(open: "[", close: "]"),
+            "pairing off: a selection is still wrapped")
+        XCTAssertEqual(decide("(", "", caret: 0, pairs: false), .passThrough, "pairing off: a caret types one character")
+        XCTAssertEqual(decide(")", "()", caret: 1, pairs: false), .passThrough, "pairing off: nothing to step over")
+        XCTAssertEqual(decide("\"", "x = ", caret: 4, pairs: false), .passThrough)
+        XCTAssertEqual(decide("(", "abc", caret: 0, length: 3, wraps: false), .passThrough, "wrapping off: the selection is replaced")
+        XCTAssertEqual(decide("(", "", caret: 0, wraps: false), .insertPair(open: "(", close: ")"), "wrapping off: pairing still on")
+    }
+
+    func testAQuoteWrapsASelectionEvenWhereQuotesNeverPair() {
+        XCTAssertEqual(decide("\"", "say hello", caret: 4, length: 5, quotes: false), .wrap(open: "\"", close: "\""))
+        XCTAssertEqual(decide("'", "say hello", caret: 4, length: 5, quotes: false), .wrap(open: "'", close: "'"))
+    }
+
+    func testACallersMarksWrapASelectionAndNothingElse() {
+        XCTAssertEqual(decide("*", "bold", caret: 0, length: 4, marks: AutoClose.markdownMarks), .wrap(open: "*", close: "*"))
+        XCTAssertEqual(decide("_", "bold", caret: 0, length: 4, marks: AutoClose.markdownMarks), .wrap(open: "_", close: "_"))
+        XCTAssertEqual(decide("~", "bold", caret: 0, length: 4, marks: AutoClose.markdownMarks), .wrap(open: "~", close: "~"))
+        XCTAssertEqual(decide("*", "bold", caret: 0, length: 4), .passThrough, "no marks given: `*` is a character like any other")
+        XCTAssertEqual(decide("*", "a ", caret: 2, marks: AutoClose.markdownMarks), .passThrough, "a mark never pairs at a caret")
+        XCTAssertEqual(decide("#", "bold", caret: 0, length: 4, marks: AutoClose.markdownMarks), .passThrough)
+    }
+
+    func testASelectionWithNoLetterOrDigitIsReplacedNotWrapped() {
+        XCTAssertEqual(decide("'", "don\"t", caret: 3, length: 1), .passThrough, "a stray quote swapped for the right one")
+        XCTAssertEqual(decide("[", "f(x)", caret: 1, length: 1), .passThrough, "one bracket swapped for another")
+        XCTAssertEqual(decide("(", "a  b", caret: 1, length: 2), .passThrough, "spaces")
+        XCTAssertEqual(decide("(", "a 1 b", caret: 1, length: 3), .wrap(open: "(", close: ")"), "a digit is text")
+        XCTAssertEqual(decide("(", "a é b", caret: 2, length: 1), .wrap(open: "(", close: ")"), "so is any letter")
     }
 
     func testBackspaceBetweenAnEmptyPairRemovesBoth() {
